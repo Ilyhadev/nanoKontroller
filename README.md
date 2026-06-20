@@ -1,62 +1,60 @@
 nanoKontroller
 ==============
 
-A very simplistic Python app to turn the controllers on a Korg nanoKONTROL2 device into user actions on Linux.
+A small terminal monitor for a Korg nanoKONTROL2 on Linux.
 
-Config is controlled via a mapping file that ties inputs on the device to various events.
+It listens to the nanoKONTROL2 MIDI input port and prints every MIDI message it
+receives. Known nanoKONTROL2 controls are shown with friendly names.
 
-LED control will not work until the magic control sequence has been sent to the device. Use the Windows control software to switch to this mode.
+Requirements
+============
 
-Features
-========
+* Python 3
+* mido
+* python-rtmidi
+* ALSA sequencer support
 
-* Maps any button to a keypress on the host keyboard via evdev events
-* Maps sliders or knobs to the volume of any audio device, including support for volume limiting or overdrive
-* Maps any button to the mute control for any audio device
-* Maps any button to an external shell command that includes the device key and value
+Usage
+=====
 
-Requires
-========
+List available MIDI input ports:
 
-* PulseAudio for audio control
-* MIDO for MIDI control
-* evdev for keyboard events
-
-Config
-======
-By default config should be in ```~/.config/nanoKontroller.ini``` but this can be overridden by the ```-c```/```--config``` command line argument.
-
-The ```[audioinputs]``` section defines audio devices to use as inputs, such as headsets or microphones. Similarly, ```[audiooutputs]``` defines audio devices to use as outputs, such as headsets or speakers. To help finding these names there is a ```--list-devices``` command line option to print them to the console.
-
-The ```[keymap]``` section defines what to do with each button on the device.
-
-Bare options such as ```KEY_PLAYPAUSE``` are taken directly from evdev as a fake keypress to generate.
-
-Options prefixed with ```mute``` such as ```mute/mainOutput``` are used to tie a button to mute an audio device. In this case, the device ```mainOutput``` which maps to ```alsa_output.usb-0d8c_Generic_USB_Audio_Device-00.iec958-stereo```
-
-Options prefixed with ```volume``` such as ```volume/mainOutput``` are used to tie a slider or knob to the volume of an audio device, in this case the device ```mainOutput```. An optional third argument can be supplied like ```volume/mainOutput/80``` to limit the maximum volume to 80% or ```volume/mainOutput/150``` to boost the maximum volume to 150%.
-
-Options prefixed with ```exec``` are used to tie a button to executing a shell command. The values ```{NK_KEY_ID}``` and ```{NK_KEY_VALUE}``` are substituted by the device key ID number and the value (0 for button release, 127 for button press).
-
-
-Example Config
-==============
 ```
-[audioinputs]
-headsetInput = alsa_input.usb-Plantronics_SupraPlus_Wideband_USB-00.analog-mono
+python3 nanoKontroller --list-ports
+```
 
-[audiooutputs]
-headsetOutput = alsa_output.usb-Plantronics_SupraPlus_Wideband_USB-00.analog-stereo
-mainOutput = alsa_output.usb-0d8c_Generic_USB_Audio_Device-00.iec958-stereo
+Start monitoring the first nanoKONTROL2 input port:
 
-[keymap]
-PLAY = KEY_PLAYPAUSE
-PREV = KEY_PREVIOUSSONG
-NEXT = KEY_NEXTSONG
-STOP = KEY_STOPCD
-RECORD = KEY_RECORD
-PARAM1_SLIDER = volume/mainOutput       
-PARAM1_MUTE = mute/mainOutput     
-PARAM2_SLIDER = volume/headsetOutput/150
-PARAM2_MUTE = mute/headsetInput     
-PARAM3_SOLO = exec/echo "Key {NK_KEY_ID}, value {NK_KEY_VALUE}"
+```
+python3 nanoKontroller
+```
+
+Number each button press while learning a mapping:
+
+```
+python3 nanoKontroller --capture
+```
+
+Use a specific MIDI input port:
+
+```
+python3 nanoKontroller --port 'nanoKONTROL2:nanoKONTROL2 _ CTRL 20:0'
+```
+
+Example output:
+
+```
+Listening on nanoKONTROL2:nanoKONTROL2 _ CTRL 20:0
+PARAM1_SLIDER    type=control_change control=0   value=73  channel=0
+PLAY             type=control_change control=41  value=127 pressed channel=0
+PLAY             type=control_change control=41  value=0   released channel=0
+UNKNOWN_NOTE_32  type=note_on        note=32  velocity=127 pressed channel=0
+UNKNOWN_NOTE_32  type=note_off       note=32  velocity=0   released channel=0
+001 UNKNOWN_NOTE_57  type=note_on        note=57  velocity=127 pressed channel=0
+```
+
+If MIDI ports cannot be listed, make sure the ALSA sequencer module is loaded:
+
+```
+sudo modprobe snd-seq
+```

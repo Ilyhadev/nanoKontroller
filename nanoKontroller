@@ -3,13 +3,8 @@
 import argparse
 import mido
 import logging
-import configparser
-import subprocess
 import sys
-from os.path import expanduser
 from enum import Enum
-from evdev import uinput, ecodes as e
-from pulsectl import Pulse
 
 class nano_keys(Enum):
 	TRACK_PREV = 58
@@ -63,220 +58,122 @@ class nano_keys(Enum):
 	PARAM6_KNOB = 21
 	PARAM7_KNOB = 22
 	PARAM8_KNOB = 23
-	
-	led_support = [
-		TRACK_PREV,
-		TRACK_NEXT,
-		CYCLE,
-		MARKER_SET,
-		MARKER_PREV,
-		MARKER_NEXT,
-		PREV,
-		NEXT,
-		STOP,
-		PLAY,
-		RECORD,
-		PARAM1_SOLO,
-		PARAM2_SOLO,
-		PARAM3_SOLO,
-		PARAM4_SOLO,
-		PARAM5_SOLO,
-		PARAM6_SOLO,
-		PARAM7_SOLO,
-		PARAM8_SOLO,
-		PARAM1_MUTE,
-		PARAM2_MUTE,
-		PARAM3_MUTE,
-		PARAM4_MUTE,
-		PARAM5_MUTE,
-		PARAM6_MUTE,
-		PARAM7_MUTE,
-		PARAM8_MUTE,
-		PARAM1_RECORD,
-		PARAM2_RECORD,
-		PARAM3_RECORD,
-		PARAM4_RECORD,
-		PARAM5_RECORD,
-		PARAM6_RECORD,
-		PARAM7_RECORD,
-		PARAM8_RECORD		
-	]
+
+CONTROL_NAMES = {key.value: key.name for key in nano_keys}
+NOTE_NAMES = {}
+BUTTON_CONTROLS = {
+	nano_keys.TRACK_PREV.value,
+	nano_keys.TRACK_NEXT.value,
+	nano_keys.CYCLE.value,
+	nano_keys.MARKER_SET.value,
+	nano_keys.MARKER_PREV.value,
+	nano_keys.MARKER_NEXT.value,
+	nano_keys.PREV.value,
+	nano_keys.NEXT.value,
+	nano_keys.STOP.value,
+	nano_keys.PLAY.value,
+	nano_keys.RECORD.value,
+	nano_keys.PARAM1_SOLO.value,
+	nano_keys.PARAM2_SOLO.value,
+	nano_keys.PARAM3_SOLO.value,
+	nano_keys.PARAM4_SOLO.value,
+	nano_keys.PARAM5_SOLO.value,
+	nano_keys.PARAM6_SOLO.value,
+	nano_keys.PARAM7_SOLO.value,
+	nano_keys.PARAM8_SOLO.value,
+	nano_keys.PARAM1_MUTE.value,
+	nano_keys.PARAM2_MUTE.value,
+	nano_keys.PARAM3_MUTE.value,
+	nano_keys.PARAM4_MUTE.value,
+	nano_keys.PARAM5_MUTE.value,
+	nano_keys.PARAM6_MUTE.value,
+	nano_keys.PARAM7_MUTE.value,
+	nano_keys.PARAM8_MUTE.value,
+	nano_keys.PARAM1_RECORD.value,
+	nano_keys.PARAM2_RECORD.value,
+	nano_keys.PARAM3_RECORD.value,
+	nano_keys.PARAM4_RECORD.value,
+	nano_keys.PARAM5_RECORD.value,
+	nano_keys.PARAM6_RECORD.value,
+	nano_keys.PARAM7_RECORD.value,
+	nano_keys.PARAM8_RECORD.value,
+}
 
 
-class nano_led_handler(object):
-	def __init__(self, port=None):
-		self.port = port
-	
-	def set_led(self, led=None, value=None):
-		if led in nano_keys.led_support.value:
-			logging.debug('nano_led_handler::set: Setting led {} to {}'.format(led, value))
-			if value > 0:
-				value = 127
-			else:
-				value = 0
-			self.port.send(mido.Message('control_change', control=led, value=value))
-		else:
-			logging.debug('nano_led_handler::set: Key {} has no led to set'.format(led))
+def list_ports():
+	input_names = midi_input_names()
+	print('Inputs:')
+	for name in input_names:
+		print('  {}'.format(name))
 
 
-class nano_action(object):
-	def __init__(self):
-		logging.error('nano_action::__init__: Not implemented!')
-	
-	def action(self, key=None, value=None):
-		logging.error('nano_action::action: Not implemented!')
+def midi_input_names():
+	try:
+		return mido.get_input_names()
+	except Exception as err:
+		logging.error('Failed to list MIDI input ports: {}'.format(err))
+		logging.error('Make sure ALSA sequencer is available, for example with `sudo modprobe snd-seq`.')
+		sys.exit(1)
 
 
-class nano_action_evdev(nano_action):
-	def __init__(self, evdev_action=None, uinput=None, led_handler=None):
-		self.evdev_action = evdev_action
-		self.uinput = uinput
-		self.led_handler = led_handler
+def find_port(port_name=None):
+	input_names = midi_input_names()
 
-	def action(self, key=None, value=None):
-		logging.debug('nano_action_evdev::action: Keypress {} value {} triggering event {}'.format(key, value, self.evdev_action))
-		self.uinput.write(e.EV_KEY, self.evdev_action, int(value/126))
-		self.led_handler.set_led(led=key, value=value)
-		self.uinput.syn()		
-
-
-class nano_action_mute(nano_action):
-	def __init__(self, audio_device=None, pactl=None, led_handler=None):
-		self.audio_device = audio_device
-		self.pactl = pactl
-		self.muted = audio_device.mute # Would be nice if we could set the LED appropriately too
-		self.led_handler = led_handler
-	
-	def action(self, key=None, value=None):
-		if value == 127:
-			logging.debug('nano_action_mute::action: Value {} for {}'.format(value, self.audio_device.name))
-			if self.muted == 0:
-				self.muted = 1
-			else:
-				self.muted = 0
-			self.led_handler.set_led(led=key, value=self.muted)
-			self.pactl.mute(self.audio_device, self.muted)
-
-
-class nano_action_volume(nano_action):
-	def __init__(self, audio_device=None, pactl=None, max_level=100):
-		self.audio_device = audio_device
-		self.pactl = pactl
-		self.max_level = max_level # Allow volume > 100%
-	
-	def action(self, key=None, value=None):
-		logging.debug('nano_action_volume::action: Value {} for {}'.format(value, self.audio_device.name))
-		self.pactl.volume_set_all_chans(self.audio_device, ((float(msg.value) / 127.0) * (float(self.max_level) / 100.0)))
-
-
-class nano_action_exec(nano_action):
-	def __init__(self, command=None):
-		self.command = command
-	
-	def action(self, key=None, value=None):
-		filled_command = self.command.format(NK_KEY_ID = key, NK_KEY_VALUE = value)
-		logging.debug('nano_action_exec::action: Executing {}'.format(filled_command))
-		subprocess.call(filled_command, shell=True)
-
-
-def get_audio_devices(pactl, sources={}, sinks={}):
-	audio_devices = {}
-	
-	for sink in pactl.sink_list():
-		if sink.name in sinks.keys():
-			logging.debug('get_audio_devices: Found sink {} at {}'.format(sinks[sink.name], sink.name))
-			audio_devices[sinks[sink.name]] = sink
-	
-	for source in pactl.source_list():
-		if source.name in sources.keys():
-			logging.debug('get_audio_devices: Found source {} at {}'.format(sources[source.name], source.name))
-			audio_devices[sources[source.name]] = source
-	
-	return audio_devices
-	
-
-def parse_config(config_path, pactl, evdev, uinput, midi_out):
-	action_map = {}
-	led_handler = nano_led_handler(port=midi_out)
-	
-	config_object = configparser.ConfigParser()
-	config_object.optionxform = str # Need case sensitivity
-	
-	if len(config_object.read(config_path)) == 0:
-		logging.error('parse_config: Failed to load config file {}'.format(config_path))
+	if port_name is not None:
+		if port_name in input_names:
+			return port_name
+		logging.error('Unknown MIDI input port: {}'.format(port_name))
 		return None
-	
-	if 'keymap' not in config_object.sections():
-		logging.error('parse_config: Config has no keymap section')
-		return None
-	
-	sources = {}
-	if 'audioinputs' in config_object.sections():
-		for source_alias in config_object.options('audioinputs'):
-			sources[config_object.get('audioinputs', source_alias)] = source_alias
-	
-	sinks = {}
-	if 'audiooutputs' in config_object.sections():
-		for sink_alias in config_object.options('audiooutputs'):
-			sinks[config_object.get('audiooutputs', sink_alias)] = sink_alias
-	
-	# Get PulseAudio objects for all sinks and sources
-	audio_devices = get_audio_devices(pactl, sources=sources, sinks=sinks)
-	
-	# Create action objects for each key
-	for keyname in config_object.options('keymap'):
-		try:
-			keycode = nano_keys[keyname].value
-		except:
-			logging.warn('parse_config: No such key {}'.format(keyname))
-			continue
-		
-		actions = config_object.get('keymap', keyname).split('/', 1)
-		
-		if len(actions) == 1:
-			# Basic evdev key mapping
-			try:
-				evdev_action = evdev.ecodes[actions[0]]
-			except:
-				logging.warning('parse_config: Unknown evdev key {}'.format(actions[0]))
-				continue
-				
-			action_map[keycode] = nano_action_evdev(evdev_action=evdev_action, uinput=uinput, led_handler=led_handler)
-		
-		else:
-			if actions[0] == 'mute':
-				# Toggle mute of audio device
-				action_map[keycode] = nano_action_mute(audio_device=audio_devices[actions[1]], pactl=pactl, led_handler=led_handler)
-			
-			elif actions[0] == 'volume':
-				# Change volume of audio device
-				volume_details = actions[1].split('/', 1)
-				
-				if len(volume_details) == 1:
-					# No max volume override
-					action_map[keycode] = nano_action_volume(audio_device=audio_devices[volume_details[0]], pactl=pactl)
-				else:
-					# Max volume override
-					action_map[keycode] = nano_action_volume(audio_device=audio_devices[volume_details[0]], pactl=pactl, max_level=float(volume_details[1]))
-			
-			elif actions[0] == 'exec':
-				# Execute a command
-				action_map[keycode] = nano_action_exec(command=actions[1])
-			
-			else:
-				logging.warning('Unknown action {}'.format(config_object.get('keymap', keyname)))
-	
-	return action_map
-		
+
+	for name in input_names:
+		if 'nanoKONTROL2' in name:
+			return name
+
+	logging.error('No nanoKONTROL2 MIDI input port found')
+	return None
 
 
+def format_control(control, value):
+	name = CONTROL_NAMES.get(control, 'UNKNOWN_{}'.format(control))
+
+	if control in BUTTON_CONTROLS:
+		state = 'pressed' if value else 'released'
+		return '{:<16} type=control_change control={:<3} value={:<3} {}'.format(name, control, value, state)
+
+	return '{:<16} type=control_change control={:<3} value={:<3}'.format(name, control, value)
 
 
-# Parse command line args, of which we only care about one - debug mode
+def format_note(note, velocity, msg_type):
+	name = NOTE_NAMES.get(note, 'UNKNOWN_NOTE_{}'.format(note))
+	state = 'released' if msg_type == 'note_off' or velocity == 0 else 'pressed'
+	return '{:<16} type={:<14} note={:<3} velocity={:<3} {}'.format(name, msg_type, note, velocity, state)
+
+
+def is_press(msg):
+	if msg.type == 'control_change':
+		return msg.value > 0
+
+	if msg.type == 'note_on':
+		return msg.velocity > 0
+
+	return False
+
+
+def format_message(msg):
+	if msg.type == 'control_change':
+		return '{} channel={}'.format(format_control(msg.control, msg.value), msg.channel)
+
+	if msg.type in ('note_on', 'note_off'):
+		return '{} channel={}'.format(format_note(msg.note, msg.velocity, msg.type), msg.channel)
+
+	return 'type={:<14} {}'.format(msg.type, msg)
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument('-d', '--debug', action='store_true', help='Enable debug output')
-parser.add_argument('-c', '--config', default=expanduser('~/.config/nanoKontroller.ini'), help='Path to config file')
-parser.add_argument('-l', '--list-devices', action='store_true', help='List all PulseAudio devices')
+parser.add_argument('-l', '--list-ports', action='store_true', help='List MIDI input ports')
+parser.add_argument('-p', '--port', help='MIDI input port name. Defaults to the first nanoKONTROL2 input.')
+parser.add_argument('--capture', action='store_true', help='Number each press to help learn a control mapping.')
 args = parser.parse_args()
 
 
@@ -288,35 +185,22 @@ else:
 	
 logging.debug('Starting up')
 
-# Open PulseAudio for volume control
-logging.debug('Opening PulseAudio')
-pactl = Pulse('nanoKontroller')
-
-# It the user just wanted a list of PA devices, dump them and move on
-if args.list_devices:
-	for device in pactl.sink_list():
-		print('output: {}'.format(device.name))
-	for device in pactl.source_list():
-		print('input: {}'.format(device.name))
+if args.list_ports:
+	list_ports()
 	sys.exit(0)
-	
-# Open the uinput object for sending fake keypresses
-ui = uinput.UInput()
 
-# Open the MIDI objects for the nanKONTROL2 device
-inport = mido.open_input('nanoKONTROL2 MIDI 1')
-outport = mido.open_output('nanoKONTROL2 MIDI 1')
+port_name = find_port(args.port)
+if port_name is None:
+	list_ports()
+	sys.exit(1)
 
-# Get config
-logging.debug('Trying to load config from {}'.format(args.config))
-action_map = parse_config(args.config, pactl, e, ui, outport)
+print('Listening on {}'.format(port_name))
+inport = mido.open_input(port_name)
 
-# Main loop
+press_count = 0
 for msg in inport:
-	if msg.type == 'control_change':
-		logging.debug('Keypress {} value {}'.format(msg.control, msg.value))
-		if msg.control in action_map.keys():
-			action_map[msg.control].action(key=msg.control, value=msg.value)
+	if args.capture and is_press(msg):
+		press_count += 1
+		print('{:03d} {}'.format(press_count, format_message(msg)), flush=True)
 	else:
-		logging.debug('Got other message, type {}'.format(msg.type))
-
+		print(format_message(msg), flush=True)
