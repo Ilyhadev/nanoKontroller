@@ -1,0 +1,40 @@
+{
+  "name": "nanoKontroller ROS 2",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/workspaces/nanoKontroller",
+  "remoteUser": "ubuntu",
+  "runArgs": [
+    "--network=host",
+    "--ipc=host",
+    "--device=/dev/snd",
+    "--group-add=audio"
+  ],
+  "containerEnv": {
+    "PYTHONUNBUFFERED": "1",
+    "ROS_DOMAIN_ID": "42"
+  },
+  "remoteEnv": {
+    "SHELL": "/usr/bin/zsh"
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "zsh",
+        "terminal.integrated.profiles.linux": {
+          "zsh": {
+            "path": "/usr/bin/zsh"
+          }
+        }
+      },
+      "extensions": [
+        "ms-python.python",
+        "ms-vscode.cpptools",
+        "ms-iot.vscode-ros"
+      ]
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh"
+}
